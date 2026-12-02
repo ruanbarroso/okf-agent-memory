@@ -11,7 +11,13 @@
         },
         "scope": {
           "type": "string",
-          "enum": ["all", "project", "vendor", "user", "system"],
+          "enum": [
+            "all",
+            "project",
+            "vendor",
+            "user",
+            "system"
+          ],
           "description": "Optional memory layer to search: all, project, vendor, user, system (default 'all')."
         },
         "for_path": {
@@ -29,6 +35,10 @@
         "limit": {
           "type": "integer",
           "description": "Maximum number of results (default 10)."
+        },
+        "with_git_freshness": {
+          "type": "boolean",
+          "description": "When true, enrich staleness metadata from batched Git history (falls back cleanly to frontmatter outside Git)."
         },
         "bundle": {
           "type": "string",
@@ -99,7 +109,12 @@
               },
               "scope": {
                 "type": "string",
-                "enum": ["project", "vendor", "user", "system"],
+                "enum": [
+                  "project",
+                  "vendor",
+                  "user",
+                  "system"
+                ],
                 "description": "Originating memory scope: project | vendor | user | system."
               },
               "priority": {
@@ -109,6 +124,40 @@
               "origin": {
                 "type": "string",
                 "description": "Source origin indicator (e.g. 'local', '@vendor-bundle', 'user', 'system')."
+              },
+              "trust_tier": {
+                "type": "string",
+                "enum": [
+                  "unverified",
+                  "machine-confirmed",
+                  "human-reviewed"
+                ],
+                "description": "Computed OKF v0.3 trust tier from current verification events."
+              },
+              "staleness": {
+                "type": "object",
+                "description": "Computed runtime freshness metadata (never persisted to frontmatter).",
+                "properties": {
+                  "last_touched_at": {
+                    "type": "string",
+                    "description": "ISO 8601 / RFC3339 timestamp when the concept was last touched."
+                  },
+                  "commit": {
+                    "type": "string",
+                    "description": "Short Git commit hash when resolved via Git."
+                  },
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "git",
+                      "frontmatter"
+                    ],
+                    "description": "Freshness provider used: 'git' or 'frontmatter'."
+                  }
+                },
+                "required": [
+                  "provider"
+                ]
               }
             },
             "required": [
@@ -137,6 +186,10 @@
           "type": "string",
           "description": "The concept ID or scoped reference. Bare IDs search project, user, then system. Explicit scopes stay exact: 'user:<id>', 'system:<id>', or a canonical URN such as 'okf://project/<id>'. Vendor concepts require '@bundle/<id>'."
         },
+        "with_git_freshness": {
+          "type": "boolean",
+          "description": "When true, enrich staleness metadata from Git history (falls back cleanly to frontmatter outside Git)."
+        },
         "bundle": {
           "type": "string",
           "description": "Optional path to the OKF knowledge bundle directory (defaults to 'knowledge' or project bundle)."
@@ -152,7 +205,12 @@
       "properties": {
         "scope": {
           "type": "string",
-          "enum": ["project", "vendor", "user", "system"],
+          "enum": [
+            "project",
+            "vendor",
+            "user",
+            "system"
+          ],
           "description": "Memory scope containing the returned concept."
         },
         "id": {
@@ -196,6 +254,40 @@
             "type": "string"
           },
           "description": "Source paths or globs this concept governs."
+        },
+        "trust_tier": {
+          "type": "string",
+          "enum": [
+            "unverified",
+            "machine-confirmed",
+            "human-reviewed"
+          ],
+          "description": "Computed OKF v0.3 trust tier from current verification events."
+        },
+        "staleness": {
+          "type": "object",
+          "description": "Computed runtime freshness metadata (never persisted to frontmatter).",
+          "properties": {
+            "last_touched_at": {
+              "type": "string",
+              "description": "ISO 8601 / RFC3339 timestamp when the concept was last touched."
+            },
+            "commit": {
+              "type": "string",
+              "description": "Short Git commit hash when resolved via Git."
+            },
+            "provider": {
+              "type": "string",
+              "enum": [
+                "git",
+                "frontmatter"
+              ],
+              "description": "Freshness provider used: 'git' or 'frontmatter'."
+            }
+          },
+          "required": [
+            "provider"
+          ]
         }
       },
       "required": [
@@ -224,31 +316,25 @@
           "type": "string",
           "description": "Optional relative duration to fail if concepts expire within horizon (e.g. '14d', '2w')."
         },
-        "limit": {
-          "type": "integer",
-          "description": "Max entries returned per finding list (default 50). Full counts are always in 'totals'."
+        "drift_git": {
+          "type": "boolean",
+          "description": "When true, flag concepts whose code_refs files have newer Git commits than the concept's last_touched_at (graceful no-op outside Git)."
         },
         "bundle": {
           "type": "string",
           "description": "Optional path to the OKF knowledge bundle directory (defaults to 'knowledge' or project bundle)."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Max entries returned per finding list (default 50). Full counts are always in 'totals'."
         }
       },
       "required": []
     },
     "outputSchema": {
       "type": "object",
-      "description": "Validation report for the bundle. Finding lists are capped at 'limit'; 'totals' has the full counts.",
+      "description": "Validation report for the bundle.",
       "properties": {
-        "totals": {
-          "type": "object",
-          "description": "Untruncated counts of each finding list."
-        },
-        "truncated": {
-          "type": "boolean"
-        },
-        "limit": {
-          "type": "integer"
-        },
         "bundle_path": {
           "type": "string"
         },
@@ -356,15 +442,31 @@
         },
         "status": {
           "type": "string",
-          "enum": ["draft", "stable", "deprecated"],
+          "enum": [
+            "draft",
+            "stable",
+            "deprecated"
+          ],
           "default": "stable",
           "description": "Optional concept lifecycle status; defaults to stable."
         },
         "tags": {
           "type": "array",
           "maxItems": 100,
-          "items": {"type": "string", "minLength": 1, "maxLength": 50},
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50
+          },
           "description": "Optional array of searchable tags."
+        },
+        "stale_after": {
+          "type": "string",
+          "description": "Optional review deadline: YYYY-MM-DD, ISO 8601 timestamp (normalized to UTC date), or relative duration (e.g. '14d', '2w', '3m', '90d')."
+        },
+        "change_note": {
+          "type": "string",
+          "description": "Optional brief note recorded in log.md explaining the creation."
         },
         "bundle": {
           "type": "string",
@@ -396,6 +498,10 @@
         },
         "message": {
           "type": "string"
+        },
+        "warning": {
+          "type": "string",
+          "description": "Optional non-fatal warning (e.g. stale_after date is in the past)."
         }
       },
       "required": [
@@ -408,7 +514,7 @@
   },
   {
     "name": "okf_update",
-    "description": "Update an existing concept's type, status, tags, title, description, or body with automatic log.md bookkeeping. Omitted fields are preserved; an empty tags array clears tags.",
+    "description": "Update an existing concept's type, status, tags, title, description, body, or stale_after with automatic log.md bookkeeping. Omitted fields are preserved; an empty tags array clears tags; empty stale_after string clears stale_after.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -423,13 +529,21 @@
         },
         "status": {
           "type": "string",
-          "enum": ["draft", "stable", "deprecated"],
+          "enum": [
+            "draft",
+            "stable",
+            "deprecated"
+          ],
           "description": "Updated concept lifecycle status."
         },
         "tags": {
           "type": "array",
           "maxItems": 100,
-          "items": {"type": "string", "minLength": 1, "maxLength": 50},
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50
+          },
           "description": "Replacement tags; an empty array clears existing tags."
         },
         "title": {
@@ -444,6 +558,14 @@
         "body": {
           "type": "string",
           "description": "Updated markdown body content."
+        },
+        "stale_after": {
+          "type": "string",
+          "description": "Updated review deadline: YYYY-MM-DD, ISO 8601 timestamp (normalized to UTC date), relative duration (e.g. '14d', '2w', '3m', '90d'), or empty string \"\" to remove the key."
+        },
+        "change_note": {
+          "type": "string",
+          "description": "Optional brief note recorded in log.md explaining the update."
         },
         "bundle": {
           "type": "string",
@@ -472,6 +594,10 @@
         },
         "message": {
           "type": "string"
+        },
+        "warning": {
+          "type": "string",
+          "description": "Optional non-fatal warning (e.g. stale_after date is in the past)."
         }
       },
       "required": [
@@ -499,6 +625,10 @@
         "description": {
           "type": "string",
           "description": "Context description explaining the relationship."
+        },
+        "change_note": {
+          "type": "string",
+          "description": "Optional brief note recorded in log.md explaining why the concepts were linked."
         },
         "bundle": {
           "type": "string",
@@ -535,6 +665,118 @@
         "source_id",
         "target_id",
         "message"
+      ]
+    }
+  },
+  {
+    "name": "okf_changes",
+    "description": "Query concepts created, updated, related, deprecated, or deleted within a time range by combining log.md history with bundle concept metadata.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "since": {
+          "type": "string",
+          "description": "Start of time range (inclusive): ISO date (YYYY-MM-DD), ISO 8601 timestamp, or relative duration (e.g. '1d', '2w', '3m', '48h')."
+        },
+        "until": {
+          "type": "string",
+          "description": "Optional end of time range (inclusive): ISO date (YYYY-MM-DD), ISO 8601 timestamp, or relative duration. Defaults to now."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Maximum number of changed concepts to return (default 50, max 500)."
+        },
+        "bundle": {
+          "type": "string",
+          "description": "Optional path to the OKF knowledge bundle directory (defaults to 'knowledge' or project bundle)."
+        }
+      },
+      "required": [
+        "since"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "description": "Concept changes within the requested time range, sorted newest first.",
+      "properties": {
+        "since": {
+          "type": "string",
+          "description": "Resolved RFC3339 start timestamp of the query range."
+        },
+        "until": {
+          "type": "string",
+          "description": "Resolved RFC3339 end timestamp of the query range."
+        },
+        "total": {
+          "type": "integer",
+          "description": "Total number of matching concepts before applying limit."
+        },
+        "changes": {
+          "type": "array",
+          "description": "Changed concepts ordered newest first.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "concept_id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "deleted": {
+                "type": "boolean"
+              },
+              "generated_at": {
+                "type": "string"
+              },
+              "generated_by": {
+                "type": "string"
+              },
+              "operations": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "type": "string"
+                    },
+                    "at": {
+                      "type": "string"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "at"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "concept_id",
+              "title",
+              "description",
+              "operations"
+            ]
+          }
+        }
+      },
+      "required": [
+        "since",
+        "until",
+        "total",
+        "changes"
       ]
     }
   },

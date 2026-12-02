@@ -6,7 +6,6 @@
 [![Tooling](https://img.shields.io/badge/Tooling-Go_1.26_%7C_Zero_Deps-00ADD8.svg)](pkg/okf)
 [![CI](https://github.com/okf-memory/okf-agent-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/okf-memory/okf-agent-memory/actions/workflows/ci.yml)
 [![Trendshift](https://img.shields.io/badge/Trendshift-%232_Go_Trending-ff5722.svg)](https://trendshift.io/repositories/215663)
-[![On StackMap](https://img.shields.io/endpoint?url=https%3A%2F%2Fstackmap.shipwithai.xyz%2Fapi%2Fbadge%2Fokf-agent-memory.json)](https://stackmap.shipwithai.xyz/repos/okf-memory/okf-agent-memory?utm_source=badge)
 [![Protocol](https://img.shields.io/badge/MCP-Ready-purple.svg)](cmd/okf)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa.svg)](https://github.com/sponsors/sknr)
@@ -123,6 +122,9 @@ This generates the standalone binary at `bin/okf`.
 # Validate bundle conformance, graph connectivity, and description drift
 ./bin/okf validate knowledge --strict --drift
 
+# Detect relative code drift where code_refs files changed after their governing concepts
+./bin/okf validate knowledge --drift-git
+
 # Evaluate bundle quality scorecard (3 pillars: maintenance, stewardship, integrity)
 ./bin/okf validate knowledge --scorecard
 
@@ -138,15 +140,20 @@ This generates the standalone binary at `bin/okf`.
 # Inspect a concept and its relationships (with --json support)
 ./bin/okf show architecture/layers knowledge --json
 
+# Query concept changes within a time range (daily worklogs, reviews, handovers)
+./bin/okf changes knowledge --since 7d --json
+
 # Create a new concept with automated log.md and index.md bookkeeping
 ./bin/okf create decisions/auth-flow knowledge \
   --type Decision \
   --title "OAuth2 Authorization Flow" \
-  --desc "Standardized on PKCE for client authentication."
+  --desc "Standardized on PKCE for client authentication." \
+  --stale-after 90d
 
-# Update an existing concept
+# Update an existing concept (with optional change note in log.md)
 ./bin/okf update decisions/auth-flow knowledge \
-  --desc "Updated OAuth2 PKCE token refresh interval."
+  --desc "Updated OAuth2 PKCE token refresh interval." \
+  --change-note "Aligned refresh window with mobile clients"
 
 # Bootstrap full agent memory stack into any target project
 ./bin/okf bootstrap /path/to/project --name "My Project"
@@ -323,13 +330,13 @@ okf-agent-memory/
 │   ├── spec/               # OKF convention v0.1, compatibility analysis & architecture RFCs
 │   ├── security/           # Data governance, secret prevention & adversarial security audits
 │   ├── project/            # Project roadmap, release playbook & multi-agent testing
-│   └── releases/           # Versioned release notes & changelog archive (v0.1.0 - v0.8.0)
+│   └── releases/           # Versioned release notes & changelog archive (v0.1.0 - v0.9.1)
 ├── examples/               # Domain-neutral reference DMAA projects (AGENTS.md + OKF v0.2 knowledge/)
 │   ├── books/              # Literature & editorial analysis repository
 │   ├── coaching/           # Executive coaching & client session repository
 │   └── software/           # Microservices architecture & ADR engineering repository
-├── knowledge/              # Project's own OKF v0.2 persistent memory bundle
-│   ├── index.md            # Root progressive disclosure index (okf_version: "0.2")
+├── knowledge/              # Project's own OKF v0.3 persistent memory bundle
+│   ├── index.md            # Root progressive disclosure index (okf_version: "0.3")
 │   ├── log.md              # Dated change log (ISO 8601 YYYY-MM-DD)
 │   ├── project/            # Overview & value propositions
 │   ├── architecture/       # 5-tier architecture, governance model & decisions

@@ -521,9 +521,11 @@ func TestPublishValidationGate(t *testing.T) {
 		t.Fatalf("good write should commit, got %+v err=%v", res, err)
 	}
 
-	// Break the bundle: a concept file with no frontmatter at all.
+	// Break the bundle: a concept with an invalid (whitespace-only) title.
+	// A .md file with no frontmatter is skipped since OKF v0.3 (§3.2), so it
+	// no longer counts as broken.
 	if err := os.WriteFile(filepath.Join(bundle, "decisions", "broken.md"),
-		[]byte("no frontmatter, just text\n"), 0o644); err != nil {
+		[]byte("---\ntype: Fact\ntitle: \"   \"\n---\nbody\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	res, err := AutoPublish(bundle, "bad write")
