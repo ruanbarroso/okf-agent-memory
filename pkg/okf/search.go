@@ -3,8 +3,10 @@ package okf
 import (
 	"math"
 	"path"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -50,6 +52,41 @@ func tokenize(s string) []string {
 		}
 	}
 	return out
+}
+
+// conceptTokens holds the tokenized searchable fields of one concept together
+// with the source text they were derived from, so a stale entry is detected by
+// a cheap string comparison.
+type conceptTokens struct {
+	srcTitle, srcTags, srcDesc, srcID, srcBody string
+	title, tags, desc, id, body                []string
+}
+
+var (
+	tokenCacheMu sync.RWMutex
+	tokenCache   = map[string]*conceptTokens{}
+)
+
+// cachedConceptTokens returns the tokens for c, reusing the process-wide cache
+// when the concept text has not changed since it was last tokenized.
+func cachedConceptTokens(id string, c *Concept) *conceptTokens {
+	tags := strings.Join(c.Tags, " ")
+	tokenCacheMu.RLock()
+	e := tokenCache[id]
+	tokenCacheMu.RUnlock()
+	if e != nil && e.srcTitle == c.Title && e.srcTags == tags && e.srcDesc == c.Description &&
+		e.srcID == c.ID && e.srcBody == c.Body {
+		return e
+	}
+	e = &conceptTokens{
+		srcTitle: c.Title, srcTags: tags, srcDesc: c.Description, srcID: c.ID, srcBody: c.Body,
+		title: tokenize(c.Title), tags: tokenize(tags), desc: tokenize(c.Description),
+		id: tokenize(c.ID), body: tokenize(c.Body),
+	}
+	tokenCacheMu.Lock()
+	tokenCache[id] = e
+	tokenCacheMu.Unlock()
+	return e
 }
 
 // MaxSearchLimit defines the maximum allowable search results returned to prevent resource exhaustion.
@@ -249,16 +286,38 @@ func (b *Bundle) SearchAdvanced(opts SearchOptions) ([]SearchResult, error) {
 
 		conceptTokenList := make([]parsedConceptTokens, 0, len(b.Concepts))
 		for id, c := range b.Concepts {
-			conceptTokenList = append(conceptTokenList, parsedConceptTokens{
-				id:          id,
-				concept:     c,
-				titleTokens: tokenize(c.Title),
-				tagTokens:   tokenize(strings.Join(c.Tags, " ")),
-				descTokens:  tokenize(c.Description),
-				idTokens:    tokenize(c.ID),
-				bodyTokens:  tokenize(c.Body),
-			})
+			conceptTokenList = append(conceptTokenList, parsedConceptTokens{id: id, concept: c})
 		}
+		// Tokenizing every body on every query dominated the latency of large
+		// bundles (seconds for thousands of concepts). Tokens are cached per
+		// concept ID and revalidated by comparing the source text, and cache
+		// misses are tokenized in parallel.
+		var wg sync.WaitGroup
+		workers := runtime.GOMAXPROCS(0)
+		if workers > 8 {
+			workers = 8
+		}
+		jobs := make(chan int, len(conceptTokenList))
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for i := range jobs {
+					tc := &conceptTokenList[i]
+					ct := cachedConceptTokens(tc.id, tc.concept)
+					tc.titleTokens = ct.title
+					tc.tagTokens = ct.tags
+					tc.descTokens = ct.desc
+					tc.idTokens = ct.id
+					tc.bodyTokens = ct.body
+				}
+			}()
+		}
+		for i := range conceptTokenList {
+			jobs <- i
+		}
+		close(jobs)
+		wg.Wait()
 
 		tokenMatches := func(token, term string) bool {
 			if utf8.RuneCountInString(term) < 4 {

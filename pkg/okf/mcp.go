@@ -436,9 +436,13 @@ func (s *mcpServer) handleToolCall(req jsonRPCRequest) {
 		return
 	}
 
-	b, err := LoadBundle(bundleDir)
-	if err != nil {
-		if callParams.Name != "okf_search" && callParams.Name != "okf_show" {
+	// okf_search and okf_show load the bundle (and the other scopes) themselves
+	// through SearchLayered / ResolveScopedConcept. Loading it here as well
+	// doubled their latency for nothing, so only the other tools load it.
+	var b *Bundle
+	if callParams.Name != "okf_search" && callParams.Name != "okf_show" {
+		b, err = LoadBundle(bundleDir)
+		if err != nil {
 			s.sendToolResult(req.ID, fmt.Sprintf("Failed to load bundle from %q: %v", bundleDir, err), nil, true)
 			return
 		}
